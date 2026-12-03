@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Secure Code Reviewer</title>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#f5f6f8;--card:#fff;--text:#1b1f27;--muted:#5d6675;--line:#dfe3ea;--accent:#2457d6;--code:#f0f2f6;
+--crit:#c0182b;--high:#d9480f;--med:#b7791f;--low:#1c7c8c;--ok:#1d8a4b}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#12151b;--card:#1b2029;--text:#e7eaf0;--muted:#98a1b3;--line:#2b3240;--accent:#6c93ff;--code:#12151b;
+--crit:#ff6b7a;--high:#ff9a5c;--med:#f0c060;--low:#5cc6d6;--ok:#52d08a}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#12151b;--card:#1b2029;--text:#e7eaf0;--muted:#98a1b3;--line:#2b3240;--accent:#6c93ff;--code:#12151b;--crit:#ff6b7a;--high:#ff9a5c;--med:#f0c060;--low:#5cc6d6;--ok:#52d08a}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{padding:20px 20px 4px;max-width:1300px;margin:auto}
+h1{margin:0;font-size:22px}header p{margin:4px 0 0;color:var(--muted)}
+main{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:16px 20px 28px;max-width:1300px;margin:auto}
+@media (max-width:860px){main{grid-template-columns:1fr}}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;min-width:0}
+.panel h2{margin:0 0 10px;font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+textarea{width:100%;height:420px;resize:vertical;background:var(--code);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:12px;font:13px/1.5 ui-monospace,Consolas,Menlo,monospace;tab-size:4;white-space:pre}
+textarea:focus{outline:2px solid var(--accent)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+button,.btn{background:var(--code);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+button:hover,.btn:hover{filter:brightness(1.08)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px}
+.stat{border:1px solid var(--line);border-radius:8px;padding:8px;text-align:center}
+.stat b{display:block;font-size:22px}.stat span{font-size:11px;color:var(--muted);text-transform:uppercase}
+.risk{padding:10px 12px;border-radius:8px;font-weight:600;margin-bottom:12px;border:1px solid var(--line)}
+#out{max-height:520px;overflow:auto;padding-right:4px}
+.f{border:1px solid var(--line);border-left-width:5px;border-radius:8px;padding:10px 12px;margin-bottom:10px}
+.f.CRITICAL{border-left-color:var(--crit)}.f.HIGH{border-left-color:var(--high)}.f.MEDIUM{border-left-color:var(--med)}.f.LOW{border-left-color:var(--low)}
+.f .t{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-weight:600}
+.badge{font-size:11px;padding:2px 8px;border-radius:99px;color:#fff;font-weight:700}
+.badge.CRITICAL{background:var(--crit)}.badge.HIGH{background:var(--high)}.badge.MEDIUM{background:var(--med)}.badge.LOW{background:var(--low)}
+.meta{color:var(--muted);font-size:12px;margin:4px 0}
+pre{margin:6px 0;background:var(--code);padding:8px 10px;border-radius:6px;overflow-x:auto;font:12.5px ui-monospace,Consolas,monospace}
+.fix{font-size:13.5px}.fix b{color:var(--ok)}
+.empty{color:var(--muted);text-align:center;padding:40px 10px}
+footer{max-width:1300px;margin:auto;padding:0 20px 24px;color:var(--muted);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+<h1>🛡️ Secure Code Reviewer</h1>
+<p>Paste code on the left and the security review appears on the right. Everything runs in your browser; nothing is uploaded.</p>
+</header>
+<main>
+<section class="panel">
+<h2>Your code</h2>
+<textarea id="code" spellcheck="false" placeholder="Paste Python, JavaScript, PHP, Java… code here"></textarea>
+<div class="bar">
+<button class="primary" id="run">Review code</button>
+<button id="sample">Load sample</button>
+<label class="btn">Open file<input type="file" id="file" hidden accept=".py,.js,.ts,.jsx,.php,.java,.rb,.go,.cs,.c,.cpp,.txt"></label>
+<button id="clear">Clear</button>
+</div>
+</section>
+<section class="panel">
+<h2>Review result</h2>
+<div id="sum"></div>
+<div id="out"><div class="empty">Results will show here as soon as you paste code.</div></div>
+<div class="bar"><button id="copy" hidden>Copy report</button></div>
+</section>
+</main>
+<footer>Pattern-based review: it can miss logic flaws and may flag false positives, so confirm each finding manually.</footer>
+<script>
+const R=[
+["SQL injection (string-built query)","CRITICAL",/(select|insert|update|delete)\b[^\n]*["']\s*(\+|%\s*\w)|(select|insert|update|delete)\b[^\n]*f["'][^\n]*\{/i,"CWE-89","A03 Injection","Use parameterised queries, e.g. cursor.execute('… WHERE id = ?', (uid,)). Never concatenate or format user input into SQL."],
+["SQL injection (user input in query call)","CRITICAL",/(execute|query|mysql_query|mysqli_query)\s*\([^\n]*(["']\s*\+\s*\w|\$_(GET|POST|REQUEST)|\.format\()/i,"CWE-89","A03 Injection","Pass user data as bound parameters, not as part of the SQL string."],
+["OS command injection","CRITICAL",/shell\s*=\s*True|\bos\.(system|popen)\s*\(|Runtime\.getRuntime\(\)\.exec|child_process\.exec\(|\b(shell_exec|passthru)\s*\(/,"CWE-78","A03 Injection","Avoid the shell. Use subprocess.run([...], shell=False) with an argument list, validate input against an allow-list, add a timeout."],
+["Dynamic code execution (eval / exec)","CRITICAL",/(?<![\w.])(eval|exec)\s*\(/,"CWE-95","A03 Injection","Remove eval/exec. Use ast.literal_eval, JSON parsing, or a lookup table of allowed operations."],
+["Insecure deserialization","CRITICAL",/\b(pickle|cPickle|marshal|dill)\.loads?\s*\(|\byaml\.load\s*\((?![^\n]*SafeLoader)|\bunserialize\s*\(|ObjectInputStream/,"CWE-502","A08 Integrity Failures","Never deserialize untrusted data with pickle/unserialize. Use JSON or yaml.safe_load, and sign data you must round-trip."],
+["Debug mode enabled","HIGH",/\bdebug\s*=\s*True|app\.debug\s*=\s*True|DEBUG\s*=\s*True/,"CWE-489","A05 Misconfiguration","Disable debug in production; debug consoles can give remote code execution."],
+["Hardcoded credential / secret","HIGH",/(password|passwd|pwd|secret|api[_-]?key|token|private[_-]?key)\w*\s*[:=]\s*["'][^"'\s]{4,}["']/i,"CWE-798","A07 Auth Failures","Load secrets from environment variables or a secrets manager, and rotate anything already committed."],
+["Weak hash algorithm (MD5 / SHA-1)","HIGH",/hashlib\.(md5|sha1)\b|MessageDigest\.getInstance\(\s*["'](MD5|SHA-?1)|\bmd5\s*\(|createHash\(\s*["'](md5|sha1)/i,"CWE-327","A02 Cryptographic Failures","For passwords use bcrypt / scrypt / argon2. Use SHA-256 or stronger for integrity."],
+["Weak cipher or mode","HIGH",/\b(DES|RC4|Blowfish)\b|MODE_ECB|AES\/ECB/,"CWE-327","A02 Cryptographic Failures","Use AES-GCM or ChaCha20-Poly1305 from a vetted library."],
+["TLS certificate verification disabled","HIGH",/verify\s*=\s*False|rejectUnauthorized\s*:\s*false|CERT_NONE|InsecureSkipVerify\s*:\s*true/,"CWE-295","A02 Cryptographic Failures","Keep certificate verification on; fix the trust store instead."],
+["Possible path traversal","HIGH",/open\s*\(\s*os\.path\.join\(|send_file\s*\(|readFile(Sync)?\s*\([^\n]*(req\.|params)|file_get_contents\s*\([^\n]*\$_(GET|POST)/,"CWE-22","A01 Broken Access Control","Resolve the path (realpath), confirm it stays inside the allowed base directory, or serve files by ID."],
+["Unescaped HTML built from variables (XSS)","HIGH",/f["'][^"'\n]*<\w+[^"'\n]*\{(?!\s*(escape|html\.escape)\()|["']<\w+>["']\s*\+(?!\s*(str\()?escape\()\s*\S/,"CWE-79","A03 Injection","HTML-encode output, use auto-escaping templates, and add a Content-Security-Policy header."],
+["XSS-prone API","HIGH",/\.innerHTML\s*=|document\.write\s*\(|dangerouslySetInnerHTML|render_template_string\s*\(|\|\s*safe\b|\bMarkup\s*\(|echo\s+\$_(GET|POST|REQUEST)/,"CWE-79","A03 Injection","Use textContent or auto-escaped templates; sanitise with a vetted library before marking content safe."],
+["Stack trace leaked to user","MEDIUM",/traceback\.(format_exc|print_exc)\s*\(|printStackTrace\s*\(|display_errors\s*=\s*(On|1)/,"CWE-209","A05 Misconfiguration","Log details on the server and return a generic error message."],
+["Bound to all network interfaces","MEDIUM",/host\s*=\s*["']0\.0\.0\.0["']|["']0\.0\.0\.0["']\s*,/,"CWE-668","A05 Misconfiguration","Bind to 127.0.0.1 and expose via a TLS reverse proxy unless public access is intended."],
+["Insecure randomness","MEDIUM",/\brandom\.(random|randint|choice|choices)\s*\(|Math\.random\s*\(|\brand\s*\(/,"CWE-338","A02 Cryptographic Failures","For tokens, IDs or OTPs use the secrets module / crypto.randomBytes."],
+["Insecure temporary file","MEDIUM",/tempfile\.mktemp\s*\(/,"CWE-377","A01 Broken Access Control","Use NamedTemporaryFile or mkstemp."],
+["Overly permissive CORS","MEDIUM",/Access-Control-Allow-Origin["']?\s*[:,]\s*["']?\*|origins\s*=\s*["']\*["']/i,"CWE-942","A05 Misconfiguration","Restrict allowed origins to an explicit allow-list."],
+["Cookie flag disabled","MEDIUM",/SESSION_COOKIE_(SECURE|HTTPONLY)\s*=\s*False|httponly\s*[:=]\s*false|secure\s*[:=]\s*false/i,"CWE-614","A05 Misconfiguration","Set Secure, HttpOnly and SameSite on session cookies."],
+["HTTP request without timeout","LOW",/requests\.(get|post|put|delete|patch|head)\s*\((?![^\n]*timeout)/,"CWE-400","A05 Misconfiguration","Always pass timeout=… to avoid hanging workers."],
+["Empty exception handler","LOW",/except[^\n:]*:\s*pass\b|catch\s*\([^)]*\)\s*\{\s*\}/,"CWE-390","A09 Logging Failures","Handle or log exceptions; never silently ignore them."]
+];
+const ORD={CRITICAL:4,HIGH:3,MEDIUM:2,LOW:1},COMMENT=/^\s*(#|\/\/|\*|\/\*)/,ROUTE=/@\w+\.route\(|@router\./,SAFE=/os\.environ|getenv|process\.env|config\[/;
+function review(text){
+  const L=text.split("\n"),F=[];
+  L.forEach((ln,i)=>{
+    if(COMMENT.test(ln))return;
+    for(const [t,s,rx,cwe,ow,fix] of R){
+      if(rx.test(ln)&&!(t.startsWith("Hardcoded")&&SAFE.test(ln)))F.push({line:i+1,t,s,cwe,ow,fix,code:ln.trim().slice(0,140)});
+    }
+    if(ROUTE.test(ln)){
+      const body=[];
+      for(const n of L.slice(i+1,i+40)){if(ROUTE.test(n))break;if(!COMMENT.test(n))body.push(n);}
+      const w=body.join("\n");
+      if(/<(int:|string:)?\w+>/.test(ln)&&!/login_required|session|current_user|abort\(40[13]|jwt_required|permission|Depends\(/.test(w))
+        F.push({line:i+1,t:"Object route with no visible auth / ownership check (possible IDOR)",s:"HIGH",cwe:"CWE-639",ow:"A01 Broken Access Control",fix:"Require login and verify the user owns the object (or is admin) before returning it. Deny by default.",code:ln.trim().slice(0,140)});
+      if(/methods\s*=\s*\[[^\]]*POST/.test(ln)&&/delete|admin|update|change|transfer|remove|password/i.test(ln)&&!/csrf/i.test(w))
+        F.push({line:i+1,t:"State-changing POST route without CSRF protection",s:"MEDIUM",cwe:"CWE-352",ow:"A01 Broken Access Control",fix:"Add a per-session CSRF token (e.g. Flask-WTF CSRFProtect) and SameSite cookies.",code:ln.trim().slice(0,140)});
+    }
+  });
+  const seen=new Set();
+  return F.filter(f=>{const k=f.line+f.t;if(seen.has(k))return false;seen.add(k);return true})
+          .sort((a,b)=>ORD[b.s]-ORD[a.s]||a.line-b.line);
+}
+const $=id=>document.getElementById(id);
+function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e}
+let last=[];
+function render(){
+  const text=$("code").value,out=$("out"),sum=$("sum");
+  out.replaceChildren();sum.replaceChildren();$("copy").hidden=true;
+  if(!text.trim()){out.append(el("div","empty","Results will show here as soon as you paste code."));return}
+  const F=last=review(text),cnt={CRITICAL:0,HIGH:0,MEDIUM:0,LOW:0};F.forEach(f=>cnt[f.s]++);
+  const g=el("div","stats");
+  for(const s in cnt){const d=el("div","stat");const b=el("b","",cnt[s]);b.style.color=`var(--${s==="CRITICAL"?"crit":s==="HIGH"?"high":s==="MEDIUM"?"med":"low"})`;d.append(b,el("span","",s));g.append(d)}
+  const rk=cnt.CRITICAL?["Overall risk: CRITICAL – do not deploy","crit"]:cnt.HIGH?["Overall risk: HIGH – fix before release","high"]:cnt.MEDIUM?["Overall risk: MEDIUM – plan fixes","med"]:cnt.LOW?["Overall risk: LOW – minor hardening","low"]:["No issues matched by the rules ✓","ok"];
+  const r=el("div","risk",rk[0]);r.style.color=`var(--${rk[1]})`;
+  sum.append(g,r);
+  if(!F.length){out.append(el("div","empty","Nothing flagged. Still review the logic manually."));return}
+  F.forEach((f,i)=>{
+    const c=el("div","f "+f.s),t=el("div","t");
+    t.append(el("span","badge "+f.s,f.s),el("span","",(i+1)+". "+f.t));
+    const fx=el("div","fix"),b=el("b","","Fix: ");fx.append(b,document.createTextNode(f.fix));
+    c.append(t,el("div","meta",`Line ${f.line}  ·  ${f.cwe}  ·  OWASP ${f.ow}`),el("pre","",f.code),fx);
+    out.append(c);
+  });
+  $("copy").hidden=false;
+}
+let tm;const go=()=>{clearTimeout(tm);tm=setTimeout(render,350)};
+$("code").addEventListener("input",go);
+$("run").onclick=render;
+$("clear").onclick=()=>{$("code").value="";render()};
+$("file").onchange=e=>{const f=e.target.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{$("code").value=rd.result;render()};rd.readAsText(f)};
+$("sample").onclick=()=>{$("code").value=`import os, hashlib, pickle, sqlite3
+from flask import Flask, request
+app = Flask(__name__)
+app.secret_key = "supersecret123"
+
+@app.route("/user/<int:uid>")
+def profile(uid):
+    return str(db.execute("SELECT * FROM users WHERE id=%d" % uid).fetchone())
+
+@app.route("/ping")
+def ping():
+    host = request.args.get("host")
+    return os.popen("ping -c 1 " + host).read()
+
+@app.route("/prefs")
+def prefs():
+    return str(pickle.loads(request.get_data()))
+
+pw = hashlib.md5(b"admin").hexdigest()
+app.run(host="0.0.0.0", debug=True)`;render()};
+$("copy").onclick=async()=>{
+  const md=last.map((f,i)=>`${i+1}. [${f.s}] ${f.t} (line ${f.line}, ${f.cwe})\n   Fix: ${f.fix}`).join("\n");
+  try{await navigator.clipboard.writeText("Secure Code Review Report\n\n"+md);$("copy").textContent="Copied ✓";setTimeout(()=>$("copy").textContent="Copy report",1500)}catch(e){$("copy").textContent="Copy blocked"}
+};
+</script>
+</body>
+</html>

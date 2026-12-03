@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Secure Code Reviewer</title>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#f5f6f8;--card:#fff;--text:#1b1f27;--muted:#5d6675;--line:#dfe3ea;--accent:#2457d6;--code:#f0f2f6;
+--crit:#c0182b;--high:#d9480f;--med:#b7791f;--low:#1c7c8c;--ok:#1d8a4b}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#12151b;--card:#1b2029;--text:#e7eaf0;--muted:#98a1b3;--line:#2b3240;--accent:#6c93ff;--code:#12151b;
+--crit:#ff6b7a;--high:#ff9a5c;--med:#f0c060;--low:#5cc6d6;--ok:#52d08a}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#12151b;--card:#1b2029;--text:#e7eaf0;--muted:#98a1b3;--line:#2b3240;--accent:#6c93ff;--code:#12151b;--crit:#ff6b7a;--high:#ff9a5c;--med:#f0c060;--low:#5cc6d6;--ok:#52d08a}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{padding:20px 20px 4px;max-width:1300px;margin:auto}
+h1{margin:0;font-size:22px}header p{margin:4px 0 0;color:var(--muted)}
+main{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:16px 20px 28px;max-width:1300px;margin:auto}
+@media (max-width:860px){main{grid-template-columns:1fr}}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;min-width:0}
+.panel h2{margin:0 0 10px;font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+textarea{width:100%;height:420px;resize:vertical;background:var(--code);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:12px;font:13px/1.5 ui-monospace,Consolas,Menlo,monospace;tab-size:4;white-space:pre}
+textarea:focus{outline:2px solid var(--accent)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+button,.btn{background:var(--code);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+button:hover,.btn:hover{filter:brightness(1.08)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px}
+.stat{border:1px solid var(--line);border-radius:8px;padding:8px;text-align:center}
+.stat b{display:block;font-size:22px}.stat span{font-size:11px;color:var(--muted);text-transform:uppercase}
+.risk{padding:10px 12px;border-radius:8px;font-weight:600;margin-bottom:12px;border:1px solid var(--line)}
+#out{max-height:520px;overflow:auto;padding-right:4px}
+.f{border:1px solid var(--line);border-left-width:5px;border-radius:8px;padding:10px 12px;margin-bottom:10px}
+.f.CRITICAL{border-left-color:var(--crit)}.f.HIGH{border-left-color:var(--high)}.f.MEDIUM{border-left-color:var(--med)}.f.LOW{border-left-color:var(--low)}
+.f .t{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-weight:600}
+.badge{font-size:11px;padding:2px 8px;border-radius:99px;color:#fff;font-weight:700}
+.badge.CRITICAL{background:var(--crit)}.badge.HIGH{background:var(--high)}.badge.MEDIUM{background:var(--med)}.badge.LOW{background:var(--low)}
+.meta{color:var(--muted);font-size:12px;margin:4px 0}
+pre{margin:6px 0;background:var(--code);padding:8px 10px;border-radius:6px;overflow-x:auto;font:12.5px ui-monospace,Consolas,monospace}
+.fix{font-size:13.5px}.fix b{color:var(--ok)}
+.empty{color:var(--muted);text-align:center;padding:40px 10px}
+input{flex:1;min-width:200px;background:var(--code);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font:inherit}
+main.static{grid-template-columns:1fr}main.static #inpanel{display:none}
+footer{max-width:1300px;margin:auto;padding:0 20px 24px;color:var(--muted);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+<h1>🛡️ Secure Code Reviewer</h1>
+<p>The Python engine reviews your code and the result appears here instantly. Everything stays on your computer.</p>
+</header>
+<main id="main">
+<section class="panel" id="inpanel">
+<h2>Your code</h2>
+<textarea id="code" spellcheck="false" placeholder="Paste Python, JavaScript, PHP, Java… code here"></textarea>
+<div class="bar"><input id="path" placeholder="or type a file / folder path, e.g. samples\vulnerable_app.py"><button id="runpath">Review path</button></div>
+<div class="bar">
+<button class="primary" id="run">Review code</button>
+<button id="sample">Load sample</button>
+<label class="btn">Open file<input type="file" id="file" hidden accept=".py,.js,.ts,.jsx,.php,.java,.rb,.go,.cs,.c,.cpp,.txt"></label>
+<button id="clear">Clear</button>
+</div>
+</section>
+<section class="panel">
+<h2 id="rtitle">Review result</h2>
+<div id="sum"></div>
+<div id="out"><div class="empty">Results will show here as soon as you paste code.</div></div>
+<div class="bar"><button id="copy" hidden>Copy report</button></div>
+</section>
+</main>
+<footer>Pattern-based review: it can miss logic flaws and may flag false positives, so confirm each finding manually.</footer>
+<script>
+const DATA=null/*__DATA__*/;
+const $=id=>document.getElementById(id);
+function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e}
+const COL={CRITICAL:"crit",HIGH:"high",MEDIUM:"med",LOW:"low"};
+let last=[];
+async function api(body){
+  const r=await fetch("/api/review",{method:"POST",headers:{"Content-Type":"application/json","X-Reviewer":"1"},body:JSON.stringify(body)});
+  const d=await r.json().catch(()=>({error:"Bad response"}));
+  if(!r.ok)throw new Error(d.error||"Request failed");
+  return d;
+}
+function message(t){$("sum").replaceChildren();$("out").replaceChildren(el("div","empty",t));$("copy").hidden=true}
+function show(F,files){
+  last=F;const out=$("out"),sum=$("sum");out.replaceChildren();sum.replaceChildren();
+  const cnt={CRITICAL:0,HIGH:0,MEDIUM:0,LOW:0};F.forEach(f=>cnt[f.severity]++);
+  const g=el("div","stats");
+  for(const s in cnt){const d=el("div","stat"),b=el("b","",cnt[s]);b.style.color=`var(--${COL[s]})`;d.append(b,el("span","",s));g.append(d)}
+  const rk=cnt.CRITICAL?["CRITICAL – do not deploy","crit"]:cnt.HIGH?["HIGH – fix before release","high"]:cnt.MEDIUM?["MEDIUM – plan fixes","med"]:cnt.LOW?["LOW – minor hardening","low"]:["No issues matched by the rules ✓","ok"];
+  const r=el("div","risk","Overall risk: "+rk[0]+(files?`   ·   files scanned: ${files}`:""));r.style.color=`var(--${rk[1]})`;
+  sum.append(g,r);
+  if(!F.length){out.append(el("div","empty","Nothing flagged. Still review the logic manually."));return}
+  F.forEach((f,i)=>{
+    const c=el("div","f "+f.severity),t=el("div","t");
+    t.append(el("span","badge "+f.severity,f.severity),el("span","",(i+1)+". "+f.title));
+    const fx=el("div","fix");fx.append(el("b","","Fix: "),document.createTextNode(f.fix));
+    const loc=(f.file&&f.file!=="<pasted>"?f.file+"  ·  ":"")+`Line ${f.line}  ·  ${f.cwe}  ·  OWASP ${f.owasp}`;
+    c.append(t,el("div","meta",loc),el("pre","",f.code),fx);out.append(c);
+  });
+  $("copy").hidden=false;
+}
+async function runCode(){
+  const text=$("code").value;
+  if(!text.trim())return message("Results will show here as soon as you paste code.");
+  try{const d=await api({code:text});show(d.findings,1)}catch(e){message("Error: "+e.message)}
+}
+async function runPath(){
+  const p=$("path").value.trim().replace(/^["']|["']$/g,"");
+  if(!p)return message("Type a file or folder path first.");
+  try{const d=await api({path:p});show(d.findings,d.files)}catch(e){message("Error: "+e.message)}
+}
+if(DATA){
+  $("main").classList.add("static");$("rtitle").textContent=DATA.title||"Review result";
+  show(DATA.findings,DATA.files);
+}else{
+  message("Results will show here as soon as you paste code.");
+  let tm;$("code").addEventListener("input",()=>{clearTimeout(tm);tm=setTimeout(runCode,350)});
+  $("run").onclick=runCode;$("runpath").onclick=runPath;
+  $("path").addEventListener("keydown",e=>{if(e.key==="Enter")runPath()});
+  $("clear").onclick=()=>{$("code").value="";$("path").value="";message("Results will show here as soon as you paste code.")};
+  $("file").onchange=e=>{const f=e.target.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{$("code").value=rd.result;runCode()};rd.readAsText(f)};
+  $("sample").onclick=()=>{$("code").value=`import os, hashlib, pickle, sqlite3
+from flask import Flask, request
+app = Flask(__name__)
+app.secret_key = "supersecret123"
+
+@app.route("/user/<int:uid>")
+def profile(uid):
+    return str(db.execute("SELECT * FROM users WHERE id=%d" % uid).fetchone())
+
+@app.route("/ping")
+def ping():
+    host = request.args.get("host")
+    return os.popen("ping -c 1 " + host).read()
+
+@app.route("/prefs")
+def prefs():
+    return str(pickle.loads(request.get_data()))
+
+pw = hashlib.md5(b"admin").hexdigest()
+app.run(host="0.0.0.0", debug=True)`;runCode()};
+}
+$("copy").onclick=async()=>{
+  const md=last.map((f,i)=>`${i+1}. [${f.severity}] ${f.title} (${f.file&&f.file!=="<pasted>"?f.file+", ":""}line ${f.line}, ${f.cwe})\n   Fix: ${f.fix}`).join("\n");
+  try{await navigator.clipboard.writeText("Secure Code Review Report\n\n"+md);$("copy").textContent="Copied ✓";setTimeout(()=>$("copy").textContent="Copy report",1500)}catch(e){$("copy").textContent="Copy blocked"}
+};
+</script>
+</body>
+</html>
